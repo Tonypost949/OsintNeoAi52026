@@ -1,14 +1,18 @@
 import { initializeApp } from 'firebase/app';
 import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, User } from 'firebase/auth';
+import { getFirestore } from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
+export const db = getFirestore(app);
 
 const provider = new GoogleAuthProvider();
-// Add standard Google Docs and Drive scopes
+// Add Google Auth scopes
 provider.addScope('https://www.googleapis.com/auth/documents.readonly');
 provider.addScope('https://www.googleapis.com/auth/drive');
+provider.addScope('https://www.googleapis.com/auth/sheets');
+provider.addScope('https://www.googleapis.com/auth/gmail.readonly');
 
 // Cache the access token in memory.
 let cachedAccessToken: string | null = null;

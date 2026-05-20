@@ -43,6 +43,8 @@ import {
   ExtractedEvidence 
 } from './lib/googleDocs';
 import { fetchDriveFiles, DriveFile } from './lib/googleDrive';
+import { fetchRecentEmails, EmailMessage } from './lib/googleMail';
+import { fetchGoogleSheet, extractSheetId } from './lib/googleSheets';
 import { User as FirebaseUser } from 'firebase/auth';
 
 type ViewMode = 'NETWORK' | 'MAP' | 'DOSSIER' | 'AI';
@@ -79,6 +81,10 @@ export default function App() {
   // Drive state
   const [driveFiles, setDriveFiles] = useState<DriveFile[]>([]);
   const [isScanningDrive, setIsScanningDrive] = useState(false);
+
+  // Gmail State
+  const [interceptedEmails, setInterceptedEmails] = useState<EmailMessage[]>([]);
+  const [isScanningGmail, setIsScanningGmail] = useState(false);
 
   // Set up Firebase auth observer on load
   useEffect(() => {
@@ -196,11 +202,24 @@ export default function App() {
     }
   };
 
-  const handleIngestDriveFile = (file: DriveFile) => {
+  const handleIngestDriveFile = async (file: DriveFile) => {
+    let extraData = '';
+    
+    // If it's a Google Sheet, let's actually read it
+    if (file.mimeType.includes('spreadsheet') && googleToken) {
+      try {
+        const sheetData = await fetchGoogleSheet(file.id, googleToken);
+        const rowCount = sheetData.rows.length;
+        extraData = ` [SHEET SYNCED: Extracted ${rowCount} row(s) of structured intelligence.]`;
+      } catch (err) {
+        console.warn("Failed to extract sheet content:", err);
+      }
+    }
+
     const newEvidence = {
       id: `DRV-${file.id.substring(0,6).toUpperCase()}-${Math.floor(Math.random()*900+100)}`,
       source: `Google Drive: ${file.name}`,
-      description: `Ingested restricted cloud file [Type: ${file.mimeType}]. Accessed via synchronized data port.`,
+      description: `Ingested restricted cloud file [Type: ${file.mimeType}]. Accessed via synchronized data port.${extraData}`,
       status: 'Target Loaded',
       date: new Date().toISOString().split('T')[0]
     };
@@ -212,6 +231,40 @@ export default function App() {
 
     // hide from the working queue
     setDriveFiles(prev => prev.filter(f => f.id !== file.id));
+  };
+
+  const handleScanGmail = async () => {
+    if (!googleToken) {
+      setDocErrorMessage('Authenticate Google Account first.');
+      return;
+    }
+    setIsScanningGmail(true);
+    setDocErrorMessage('');
+    try {
+      const emails = await fetchRecentEmails(googleToken);
+      setInterceptedEmails(emails);
+    } catch (err: any) {
+      setDocErrorMessage(err?.message || 'Gmail Scan Failed: ' + err.message);
+    } finally {
+      setIsScanningGmail(false);
+    }
+  };
+
+  const handleIngestEmail = (email: EmailMessage) => {
+    const newEvidence = {
+      id: `GML-${email.id.substring(0,6).toUpperCase()}-${Math.floor(Math.random()*900+100)}`,
+      source: `Intercepted Email: ${email.subject}`,
+      description: `Communication Trace from: ${email.from}. Excerpt: "${email.snippet}"`,
+      status: 'Intercepted',
+      date: new Date().toISOString().split('T')[0]
+    };
+
+    setDossierState(prev => ({
+      ...prev,
+      evidence: [newEvidence, ...prev.evidence]
+    }));
+
+    setInterceptedEmails(prev => prev.filter(e => e.id !== email.id));
   };
 
   const selectedEntity = dossierState.entities.find(e => e.id === selectedEntityId);
@@ -802,12 +855,16 @@ export default function App() {
                         docErrorMessage={docErrorMessage}
                         driveFiles={driveFiles}
                         isScanningDrive={isScanningDrive}
+                        interceptedEmails={interceptedEmails}
+                        isScanningGmail={isScanningGmail}
                         onGoogleSignIn={handleGoogleSignIn}
                         onGoogleSignOut={handleGoogleSignOut}
                         onFetchGoogleDoc={handleFetchGoogleDoc}
                         onCommitEvidence={handleCommitEvidence}
                         onScanDrive={handleScanDrive}
                         onIngestDriveFile={handleIngestDriveFile}
+                        onScanGmail={handleScanGmail}
+                        onIngestEmail={handleIngestEmail}
                         onCancelDoc={() => {
                           setExtractedEvidence([]);
                           setLoadedDocTitle('');
@@ -819,7 +876,7 @@ export default function App() {
 
                   {viewMode === 'AI' && (
                     <div className="h-full border-4 border-[#00FF41]">
-                      <NeoAnalysis />
+                      <NeoAnalysis onCommitEvidence={handleCommitEvidence} />
                     </div>
                   )}
                 </motion.div>
@@ -983,12 +1040,16 @@ interface EvidenceVaultProps {
   docErrorMessage: string;
   driveFiles: DriveFile[];
   isScanningDrive: boolean;
+  interceptedEmails: EmailMessage[];
+  isScanningGmail: boolean;
   onGoogleSignIn: () => Promise<void>;
   onGoogleSignOut: () => Promise<void>;
   onFetchGoogleDoc: () => Promise<void>;
   onCommitEvidence: (items: ExtractedEvidence[]) => void;
   onScanDrive: () => Promise<void>;
   onIngestDriveFile: (file: DriveFile) => void;
+  onScanGmail: () => Promise<void>;
+  onIngestEmail: (email: EmailMessage) => void;
   onCancelDoc: () => void;
 }
 
@@ -1004,12 +1065,16 @@ function EvidenceVault({
   docErrorMessage,
   driveFiles,
   isScanningDrive,
+  interceptedEmails,
+  isScanningGmail,
   onGoogleSignIn,
   onGoogleSignOut,
   onFetchGoogleDoc,
   onCommitEvidence,
   onScanDrive,
   onIngestDriveFile,
+  onScanGmail,
+  onIngestEmail,
   onCancelDoc
 }: EvidenceVaultProps) {
   return (
@@ -1194,6 +1259,41 @@ function EvidenceVault({
                           className="bg-[#003310] text-[#00FF41] border border-[#00FF41]/50 hover:bg-[#00FF41] hover:text-black font-bold text-[9px] rounded-none h-6 px-3 shrink-0"
                         >
                           INGEST TARGET
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Secure Gmail Interception Area */}
+              <div className="mt-6 pt-4 border-t border-[#00FF41]/20">
+                <div className="flex justify-between items-center mb-3">
+                  <p className="text-xs font-bold text-[#00FF41] uppercase tracking-wide">
+                    {`>>`} Comms Terminal Intercept (Recent Mails)
+                  </p>
+                  <Button 
+                    onClick={onScanGmail}
+                    disabled={isScanningGmail}
+                    className="bg-black text-[#00FF41] border border-[#00FF41] hover:bg-[#00FF41] hover:text-black font-extrabold text-[10px] rounded-none h-8 px-4"
+                  >
+                    {isScanningGmail ? 'INTERCEPTING COMMS...' : 'EXECUTE COMMS INTERCEPT'}
+                  </Button>
+                </div>
+
+                {interceptedEmails.length > 0 && (
+                  <div className="space-y-2 max-h-[160px] overflow-auto pr-2 border-l-2 border-[#00FF41]/50 pl-2">
+                    {interceptedEmails.map(email => (
+                      <div key={email.id} className="flex justify-between items-center bg-[#000800] border border-[#00FF41]/30 p-2 hover:border-[#00FF41]/80 transition-colors">
+                        <div className="overflow-hidden pr-2 flex-grow">
+                          <div className="text-xs font-bold text-white truncate" title={email.subject}>{email.subject}</div>
+                          <div className="text-[9px] text-[#00FF41]/60 uppercase truncate">From: {email.from} / {new Date(email.date).toLocaleDateString()}</div>
+                        </div>
+                        <Button
+                          onClick={() => onIngestEmail(email)}
+                          className="bg-[#330000] text-red-500 border border-red-500/50 hover:bg-red-500 hover:text-white font-bold text-[9px] rounded-none h-6 px-3 shrink-0"
+                        >
+                          INGEST INTEL
                         </Button>
                       </div>
                     ))}

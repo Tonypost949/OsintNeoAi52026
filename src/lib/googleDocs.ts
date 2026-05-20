@@ -84,7 +84,7 @@ export function extractDocId(input: string): string {
 }
 
 // Analyze document text and extract forensic indicators
-export function analyzeDocText(text: string, title: string): ExtractedEvidence[] {
+export function analyzeDocText(text: string, title: string, sourcePrefix: string = 'Google Doc:'): ExtractedEvidence[] {
   const textLower = text.toLowerCase();
   const results: ExtractedEvidence[] = [];
 
@@ -112,7 +112,7 @@ export function analyzeDocText(text: string, title: string): ExtractedEvidence[]
   if (hasHexChromium || hasHbnc) {
     results.push({
       id: 'DOC-ENV',
-      source: `Google Doc: ${title}`,
+      source: `${sourcePrefix} ${title}`,
       description: 'Extracted soil/water bio-toxicity metrics detailing 49x hexavalent chromium containment compromise.',
       status: 'Extracted',
       confidence: '95% MATCH',
@@ -123,7 +123,7 @@ export function analyzeDocText(text: string, title: string): ExtractedEvidence[]
   if (hasCalIch || hasFraud || hasBillions) {
     results.push({
       id: 'DOC-FIN',
-      source: `Google Doc: ${title}`,
+      source: `${sourcePrefix} ${title}`,
       description: 'Discovered ledger records correlating to Cal ICH local grant bypass and diversion oversight breakdown.',
       status: 'Extracted',
       confidence: '89% MATCH',
@@ -139,7 +139,7 @@ export function analyzeDocText(text: string, title: string): ExtractedEvidence[]
 
     results.push({
       id: 'DOC-PER',
-      source: `Google Doc: ${title}`,
+      source: `${sourcePrefix} ${title}`,
       description: `Identified electronic communication records linking whistleblower coordinates (${names.join(', ')}).`,
       status: 'Extracted',
       confidence: '99% MATCH',
@@ -150,7 +150,7 @@ export function analyzeDocText(text: string, title: string): ExtractedEvidence[]
   if (hasBunker || hasCrystals || hasGlocke) {
     results.push({
       id: 'DOC-TECH',
-      source: `Google Doc: ${title}`,
+      source: `${sourcePrefix} ${title}`,
       description: 'Classified blueprints detailing atmospheric static accumulators and piezoelectric energy resonance.',
       status: 'Extracted',
       confidence: '78% MATCH',
@@ -162,7 +162,7 @@ export function analyzeDocText(text: string, title: string): ExtractedEvidence[]
   if (results.length === 0 && text.trim().length > 50) {
     results.push({
       id: 'DOC-GEN',
-      source: `Google Doc: ${title}`,
+      source: `${sourcePrefix} ${title}`,
       description: `Ingested document artifact summarizing "${text.substring(0, 110).trim()}..."`,
       status: 'Parsed',
       confidence: '70% ANALYSIS',
